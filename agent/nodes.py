@@ -138,9 +138,10 @@ def planner(state: ResearchState) -> dict:
 # Node 2: researcher
 # ---------------------------------------------------------------------------
 RESEARCHER_PROMPT = """You are a researcher. Call the best tool(s) to answer
-the sub-question. Use document_search for LangGraph, AI agents in ERP/WMS/MES
-manufacturing systems, or evaluating sources. Use web_search for anything else
-or for recent information. You may call both tools."""
+the sub-question. document_search only has 3 short notes (LangGraph basics,
+the general idea of AI agents in factory systems, and evaluating sources).
+Use web_search for specific products, companies, prices, comparisons, news or
+anything recent. You may call both tools."""
 
 
 def researcher(state: ResearchState) -> dict:
@@ -173,13 +174,16 @@ def researcher(state: ResearchState) -> dict:
     if not calls:  # the model chose no tool -> use web search by default
         calls = [("web_search", sub_question)]
 
-    # 2) Run each chosen tool. ERROR HANDLING: if one fails, try the other.
+    # 2) Run each chosen tool. ERROR HANDLING: if one fails OR finds nothing,
+    #    try the other tool once.
     for tool_name, query in calls:
         try:
             found = run_tool(tool_name, query)
             tool_log.append(f"{tool_name}('{query}') -> {len(found)} result(s)")
         except ToolError as exc:
             errors.append(str(exc))  # remember what went wrong
+            found = []
+        if not found:
             backup = "document_search" if tool_name == "web_search" else "web_search"
             try:
                 found = run_tool(backup, query)

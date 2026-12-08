@@ -47,8 +47,9 @@ class ToolError(Exception):
 # ---------------------------------------------------------------------------
 @tool
 def web_search(query: str) -> list[Source]:
-    """Search the internet for up-to-date information. Use for recent events,
-    general knowledge, or anything not covered by the local documents."""
+    """Search the internet for up-to-date information. Use for specific
+    products, companies, prices, comparisons, recent events, or anything not
+    covered by the 3 local notes."""
     sources: list[Source] = []
     failures: list[str] = []
     start = time.monotonic()
@@ -109,8 +110,9 @@ def _keywords(text: str) -> set[str]:
 
 @tool
 def document_search(query: str) -> list[Source]:
-    """Search the local document library (notes on LangGraph, AI agents in
-    manufacturing ERP/WMS/MES systems, and how to evaluate sources)."""
+    """Search the small local library: 3 short notes on LangGraph basics,
+    the general idea of AI agents in factory systems, and evaluating sources.
+    It has nothing on specific products, companies, prices or news."""
     # Find every Markdown file in data/docs/ (sorted so results are stable).
     files = sorted(DOCS_DIR.glob("*.md"))
     if not files:
