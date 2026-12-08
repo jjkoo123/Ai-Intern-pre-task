@@ -10,6 +10,7 @@ The agent itself (agent/) is exactly the same as in the terminal version
 """
 
 import hashlib
+import importlib
 import os
 import sqlite3
 import uuid
@@ -34,7 +35,11 @@ from langchain_core.messages import HumanMessage  # noqa: E402
 from langchain_core.runnables import RunnableConfig  # noqa: E402
 from langgraph.checkpoint.sqlite import SqliteSaver  # noqa: E402
 
-from agent.graph import build_graph  # noqa: E402
+import agent  # noqa: E402
+import agent.graph  # noqa: E402
+import agent.nodes  # noqa: E402
+import agent.state  # noqa: E402
+import agent.tools  # noqa: E402
 from agent.nodes import get_llm, short_error  # noqa: E402
 
 # Each visitor can ask this many questions per visit (all conversations
@@ -51,20 +56,26 @@ EXAMPLES = [
 
 
 def agent_code_version() -> str:
-    """A fingerprint of the agent code. It changes whenever agent/*.py changes."""
+    """A fingerprint of the agent code on disk (same method as agent.code_fingerprint)."""
     files = sorted((Path(__file__).resolve().parent / "agent").glob("*.py"))
     return hashlib.md5(b"".join(f.read_bytes() for f in files)).hexdigest()
 
 
-# BUG FIX: the cached graph kept the OLD node functions after a new push.
-# Passing the code fingerprint as an argument makes Streamlit build a fresh
-# graph whenever the agent code changes.
+# BUG FIX: after a new push, the online server re-ran app.py but kept the OLD
+# agent code in memory. Passing the code fingerprint as an argument makes
+# Streamlit build a fresh graph whenever agent/*.py changes, and if the code
+# in memory is older than the code on disk, the agent modules are reloaded
+# first so the new graph really uses the NEW code.
 @st.cache_resource  # build ONE graph + database connection, shared by all visitors
 def load_graph(code_version: str):
+    if getattr(agent, "LOADED_FINGERPRINT", None) != code_version:
+        # Reload in dependency order: package -> state -> tools -> nodes -> graph.
+        for module in (agent, agent.state, agent.tools, agent.nodes, agent.graph):
+            importlib.reload(module)
     # check_same_thread=False: Streamlit serves visitors from different threads.
     # SqliteSaver uses its own lock, so sharing the connection is safe.
     connection = sqlite3.connect(MEMORY_FILE, check_same_thread=False)
-    return build_graph(SqliteSaver(connection))
+    return agent.graph.build_graph(SqliteSaver(connection))
 
 
 def md(text: str) -> str:

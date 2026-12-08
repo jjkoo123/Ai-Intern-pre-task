@@ -92,7 +92,10 @@ class ResearchPlan(BaseModel):
 # The "system message": instructions the model sees before the conversation.
 PLANNER_PROMPT = """You are the planner of a research assistant.
 Read the conversation and plan how to research the user's LATEST message.
-Use the earlier conversation to understand follow-up questions."""
+Use the earlier conversation to understand follow-up questions.
+If the user asks about OUR factory's own data (our stock, orders, machines or
+a factory/daily report), say "our factory" in every sub-question, so the
+researcher knows to use the factory database, not the web."""
 
 
 def planner(state: ResearchState) -> dict:
