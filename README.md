@@ -12,7 +12,7 @@ Give it a research topic and it plans sub-questions, chooses which tool to use (
 
 **Try it in your browser: [https://ai-intern-pre-task-dbdjwbg2kgkjbespvdygmm.streamlit.app/](https://ai-intern-pre-task-dbdjwbg2kgkjbespvdygmm.streamlit.app/)**
 
-The web page (`app.py`) runs the same agent with a chat window, shows each research step live, and keeps memory for your session. The sidebar lists your conversations (each one is a separate LangGraph `thread_id`), so you can switch back to an earlier one and continue it. The API key is stored as a server secret, so visitors never see it or need their own. To keep the free quota fair, each session is limited to 15 questions. (If the page says it is waking up, wait about 30 seconds: free apps sleep when idle.)
+The web page (`app.py`) runs the same agent with a chat window, shows each research step live, and keeps memory for your session. The sidebar lists your conversations (each one is a separate LangGraph `thread_id`), so you can switch back to an earlier one and continue it. The API key is stored as a server secret, so visitors never see it or need their own. To protect the free Gemini quota, each session is limited to 15 questions, and all visitors together share 100 questions per day; the sidebar shows how many are left. (If the page says it is waking up, wait about 30 seconds: free apps sleep when idle.)
 
 ## Features
 
@@ -44,7 +44,7 @@ flowchart TD
 ```
 
 - **planner**: reads the conversation, decides whether research is needed, rewrites follow-ups ("risks of *it*?") into a standalone topic, and splits it into up to 3 sub-questions (Gemini structured output).
-- **researcher**: handles one sub-question per visit. Gemini chooses the tool(s) and query; the code runs them, falls back to the other tool on failure, and collects sources.
+- **researcher**: handles one sub-question per visit. Gemini chooses the tool(s) and query; the code runs them, falls back to the other tool on failure or when it finds nothing, and collects sources.
 - **responder**: writes the answer using only the collected sources, citing them as `[n]`, then appends the source list.
 
 ## Project structure
