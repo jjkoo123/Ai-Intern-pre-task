@@ -3,16 +3,15 @@
 ## 1. Architecture
 
 ```mermaid
-flowchart TD
-    user([User message]) --> planner
-    planner -->|plan is empty:<br/>answer from memory| responder
-    planner -->|has sub-questions| researcher
-    researcher -->|more sub-questions left| researcher
+flowchart LR
+    user([Question]) --> planner
+    memory[(SQLite<br/>checkpointer)] -.-|saves state| planner
+    planner -->|no research needed| responder
+    planner -->|sub-questions| researcher
+    researcher -->|next one| researcher
     researcher -->|all done| responder
-    researcher -.->|tool call| tools[(web_search<br/>document_search)]
-    tools -.->|sources| researcher
-    responder --> answer([Answer + sources])
-    memory[(SQLite checkpointer)] -.-|saves state after every node| planner
+    researcher <-.->|tool calls| tools[(web_search<br/>document_search)]
+    responder --> answer([Answer +<br/>sources])
 ```
 
 A LangGraph `StateGraph` with three nodes and two conditional edges:
@@ -29,8 +28,7 @@ A LangGraph `StateGraph` with three nodes and two conditional edges:
 - **A research loop, one sub-question per visit.** Keeps each tool call focused and progress visible, at the cost of more model calls (about 4–5 per question) and higher latency.
 - **The model chooses tools; the code stays in control.** Execution goes through `run_tool()`, which validates the name, handles failures and logs every call.
 - **Citations are added by code.** The model cites `[n]`; the code appends the real source list, so references cannot be invented.
-- **Keyword search for local documents.** Fast, transparent and dependency-free, but it cannot match synonyms or meaning.
-- **SQLite instead of in-memory checkpointer.** No server needed, and memory persists between sessions.
+- **Simple choices where they suffice.** Keyword search for local documents (fast and transparent, but no synonyms) and a SQLite checkpointer (no server, survives restarts).
 - **`gemini-3.5-flash-lite`.** About 8 s per call versus 40–65 s for `gemini-3.5-flash` under high demand, with sufficient quality. Changeable via `LLM_MODEL`.
 
 ## 3. Error handling
@@ -43,16 +41,14 @@ A LangGraph `StateGraph` with three nodes and two conditional edges:
 | Answer call fails (e.g. quota) | Short readable message plus any sources found |
 | Missing API key | Clear instructions instead of a stack trace |
 
-Every handled problem is recorded in `errors`, shown live, and passed to the responder so the answer can be honest about missing information.
+Handled problems are logged in `errors`, shown live, and passed to the responder so the answer admits missing information.
 
 ## 4. What I would improve with more time
 
-- **Semantic search** with embeddings and a vector store.
+- **Semantic search** with embeddings, and full page content instead of snippets.
 - **Fewer, parallel model calls** to cut latency and quota use.
 - **A reviewer node** that checks the answer against the sources and loops back if unsupported.
-- **Summarising long conversations** so the prompt stays small.
-- **Automated tests** and an evaluation set of research questions.
-- **Better sources:** full page content, ranked by reliability and date.
+- **Automated tests**, an evaluation set, and summarising long conversations.
 
 ## 5. Challenges I faced and how I solved them
 
@@ -60,15 +56,15 @@ Every handled problem is recorded in `errors`, shown live, and passed to the res
 
 **Problem:** my first two-turn test took over five minutes, and an answer about Python 3.14 cited my local *LangGraph* notes.
 
-**Investigation:** timing each part separately showed document search ~0 s, web search ~6 s, but one Gemini call ~40 s, even for "Say OK" and even via a direct REST call. `gemini-3.5-flash` was under high demand; flash-lite answered in ~8 s. For the citation, the tool-call log showed that "no results" from web search was treated as a failure, triggering the document fallback, which accepted any paragraph sharing one keyword ("python").
+**Investigation:** timing each part showed one Gemini call took ~40 s, even for "Say OK" via a direct REST call, while flash-lite took ~8 s. The tool-call log showed that "no results" from web search was treated as a failure, triggering the document fallback, which accepted any paragraph sharing one keyword ("python").
 
 **Fixes:** switched to flash-lite with a timeout and limited retries; treated "no results" as empty, not an error; required two shared keywords for longer queries. The same test then took about 40 s with correct sources.
 
 ### Challenge 2: it worked on my laptop, but web search found nothing online
 
-**Problem:** on the deployed Streamlit demo, "What's new in Python 3.14?" got "I don't have information on this".
+**Problem:** on the deployed demo, "What's new in Python 3.14?" got "I don't have information on this".
 
-**Investigation:** the "How I researched this" panel showed `web_search(...) -> 0 result(s)`. Testing each engine in the `ddgs` library separately showed that free search engines are unreliable: many returned nothing (which one worked varied by query), and others returned only `/go/v1/...` redirect links, which my code correctly filters out.
+**Investigation:** the "How I researched this" panel showed `web_search(...) -> 0 result(s)`. Testing each `ddgs` engine separately showed many returned nothing (varying by query) and others only `/go/v1/...` redirect links, which my code filters out.
 
 **Fix:** `web_search` now tries several engines in turn, keeps only real, unique `http` links, and stops at three results or 20 seconds. Test queries returned real links in 1.6–4.7 s, and the live demo cited docs.python.org.
 
