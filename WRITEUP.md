@@ -43,7 +43,7 @@ The agent is a LangGraph `StateGraph` with three nodes and two conditional edges
 
 | Failure | Behaviour |
 |---|---|
-| Web search fails (network, rate limit) | `ToolError` is raised and the researcher falls back to `document_search` |
+| Web search fails (network, rate limit) | Tries several search engines in turn; if all fail, `ToolError` is raised and the researcher falls back to `document_search` |
 | Unknown tool name from the model | `run_tool` raises `ToolError` and the researcher uses the fallback tool |
 | Planner call fails | Researches the original question directly |
 | Answer call fails (e.g. quota exceeded) | Returns a short, readable message plus any sources found |
@@ -60,7 +60,9 @@ Every handled problem is recorded in `errors`, shown live in the terminal and pa
 - **Automated tests:** unit tests for tools and routing functions, and an evaluation set of research questions.
 - **Better sources:** fetch full page content instead of search snippets, and rank sources by reliability and date.
 
-## 5. A challenge I faced and how I solved it
+## 5. Challenges I faced and how I solved them
+
+### Challenge 1: a slow model and wrong citations
 
 **Problem:** my first end-to-end test with a follow-up question took more than five minutes, and the answer about Python 3.14 cited my local *LangGraph* notes, which had nothing to do with the question.
 
@@ -77,3 +79,13 @@ For the wrong citation, the tool-call log showed the chain of events: the web se
 The same two-turn test then finished in about 40 s with relevant, correctly cited sources.
 
 **Lesson:** measure each component separately before guessing, and test the failure paths, not only the happy path.
+
+### Challenge 2: it worked on my laptop, but web search found nothing online
+
+**Problem:** after deploying the web demo to Streamlit Community Cloud, I tested it the way an interviewer would. The question "What's new in Python 3.14?" got the answer "I don't have information on this", although the topic is easy to find online.
+
+**Investigation:** the "How I researched this" panel showed the cause immediately: `web_search(...) -> 0 result(s)`, twice. Calling each search engine of the `ddgs` library separately showed that free search engines are unreliable in two ways. Many returned "No results found" (which engine worked changed from query to query), and others returned only redirect links like `/go/v1/...`, which my earlier fix correctly filters out. So the tool ended up with nothing.
+
+**Fix:** `web_search` now tries several engines in turn (auto, yahoo, bing, google, brave), keeps only real `http` links, removes duplicate URLs, and stops as soon as it has three results or after 20 seconds. It raises `ToolError` only if every engine really fails, so the document fallback still works. My four test queries then returned three real links each in 1.6–4.7 s, and the live demo answered the Python question with citations from docs.python.org.
+
+**Lesson:** test in the deployed environment, not only locally; don't depend on a single free external service; and make the agent's steps visible, because the tool-call log turned a vague "bad answer" into a precise "0 results" within seconds.
