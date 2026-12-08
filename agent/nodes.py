@@ -232,8 +232,11 @@ LATEST message.
 - If information is missing or sources disagree, say so honestly.
 - For questions about our factory's data (e.g. a daily report), act like an
   assistant to the manager: put the most urgent problems first, point out
-  how problems are linked (e.g. low stock causing a late order), and suggest
-  next actions. Don't just repeat every row.
+  how problems are linked, and suggest next actions. Don't just repeat every
+  row. Only call something a cause when the data shows it (e.g. an order
+  "waiting for materials" and that same item is low on stock). If a link is
+  only a guess, say it is possible and should be checked.
+- Answer in the same language as the user's latest message.
 - Be clear and well structured. Stay under about 250 words.
 - Do NOT write your own "Sources" list at the end; it is added automatically."""
 
@@ -241,6 +244,10 @@ LATEST message.
 # A citation group like "[2]", "[3, 5]" or "[1-3]": only digits, commas,
 # spaces or dashes inside square brackets.
 CITATION = re.compile(r"\[([\d,\s\-–]+)\]")
+# Code in the answer, `like_this[0]` or a ```block```. Brackets inside code
+# are NOT citations, so we leave code alone.
+CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+MAX_RANGE = 50  # a citation range longer than this is not a real citation
 
 
 def _group_numbers(group: str) -> list[int]:
@@ -248,17 +255,30 @@ def _group_numbers(group: str) -> list[int]:
     numbers: list[int] = []
     for part in group.split(","):                # "1-3, 5" -> ["1-3", " 5"]
         ends = [int(n) for n in re.findall(r"\d+", part)]
-        if len(ends) == 2 and ends[0] <= ends[1]:   # a range like 1-3
+        # BUG FIX: a huge range like [1-99999999] used to build a list of
+        # 100 million numbers and freeze for seconds. Only expand small ranges.
+        if len(ends) == 2 and 0 <= ends[1] - ends[0] <= MAX_RANGE:   # a range like 1-3
             numbers.extend(range(ends[0], ends[1] + 1))
-        else:                                       # a single number
+        else:                                       # a single number (or a silly range)
             numbers.extend(ends)
     return numbers
+
+
+def _outside_code(text: str, change) -> str:
+    """Apply change() only to the parts of the text that are NOT code."""
+    pieces = CODE.split(text)           # the text between code parts
+    codes = CODE.findall(text)          # the code parts themselves
+    result = change(pieces[0])
+    for code, piece in zip(codes, pieces[1:]):
+        result += code + change(piece)  # keep code exactly as it was
+    return result
 
 
 def cited_numbers(answer: str) -> set[int]:
     """Find citation numbers in the answer: [2], [3, 5] and ranges like [1-3].
     BUG FIX: ranges used to be missed, so those sources were not listed."""
-    return {n for group in CITATION.findall(answer) for n in _group_numbers(group)}
+    prose = CODE.sub(" ", answer)  # ignore brackets inside code
+    return {n for group in CITATION.findall(prose) for n in _group_numbers(group)}
 
 
 def drop_invalid_citations(answer: str, source_count: int) -> str:
@@ -266,6 +286,7 @@ def drop_invalid_citations(answer: str, source_count: int) -> str:
 
     BUG FIX: when a search found nothing, the model sometimes reused a number
     like [2] from an earlier answer, which pointed to no source at all.
+    BUG FIX: code like `my_list[0]` lost its [0]; code is now left alone.
     """
     def fix(match: re.Match) -> str:
         space, group = match.group(1), match.group(2)
@@ -279,7 +300,8 @@ def drop_invalid_citations(answer: str, source_count: int) -> str:
 
     # "[ \t]?" also removes the space before a citation we delete:
     # "CEO of Nvidia [2]." -> "CEO of Nvidia."
-    return re.sub(r"([ \t]?)" + CITATION.pattern, fix, answer)
+    pattern = re.compile(r"([ \t]?)" + CITATION.pattern)
+    return _outside_code(answer, lambda prose: pattern.sub(fix, prose))
 
 
 def responder(state: ResearchState) -> dict:

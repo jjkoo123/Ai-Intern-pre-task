@@ -112,11 +112,18 @@ STOPWORDS = {
 }
 
 
+# Short words that still matter (normally words under 3 letters are skipped).
+SHORT_KEYWORDS = {"ai"}
+
+
 def _keywords(text: str) -> set[str]:
-    """Lower-case words of 3+ letters, without stopwords."""
-    # Example: "How do AI agents help ERP?" -> {"agents", "help", "erp"}
+    """Lower-case words of 3+ letters (plus "ai"), without stopwords."""
+    # Example: "How do AI agents help ERP?" -> {"ai", "agents", "help", "erp"}
+    # BUG FIX: "AI" used to be skipped as too short, so "How do AI agents
+    # help ERP and MES?" matched no paragraph in our own notes.
     words = re.findall(r"[a-z0-9]+", text.lower())
-    return {w for w in words if len(w) >= 3 and w not in STOPWORDS}
+    return {w for w in words
+            if (len(w) >= 3 or w in SHORT_KEYWORDS) and w not in STOPWORDS}
 
 
 @tool

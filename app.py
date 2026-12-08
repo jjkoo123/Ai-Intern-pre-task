@@ -10,6 +10,7 @@ The agent itself (agent/) is exactly the same as in the terminal version
 """
 
 import hashlib
+import html
 import importlib
 import os
 import sqlite3
@@ -45,6 +46,7 @@ from agent.nodes import get_llm, short_error  # noqa: E402
 # Each visitor can ask this many questions per visit (all conversations
 # together). Protects the free Gemini quota if many people use the page.
 MAX_QUESTIONS = 15
+MAX_QUESTION_LENGTH = 2000  # characters; a huge question would waste quota
 MEMORY_FILE = Path(__file__).resolve().parent / "web_memory.sqlite"
 REPO_URL = "https://github.com/jjkoo123/Ai-Intern-pre-task"
 EXAMPLES = [
@@ -89,11 +91,14 @@ def show_answer(text: str) -> None:
     st.markdown(md(body))
     if sources:
         lines = ["**Sources**"]
+        # SECURITY FIX: titles and snippets come from other websites. Escape
+        # them, so any HTML inside (e.g. <img onerror=...>) is shown as plain
+        # text instead of running on our page. Only our own <small> tag is HTML.
         for line in sources.splitlines():
             if line.startswith("["):            # "[1] Title - link"
-                lines.append(f"- {md(line)}")
+                lines.append(f"- {md(html.escape(line))}")
             elif line.strip():                  # the quoted snippet under it
-                lines.append(f"  <small>{md(line.strip())}</small>")
+                lines.append(f"  <small>{md(html.escape(line.strip()))}</small>")
         st.markdown("\n".join(lines), unsafe_allow_html=True)
 
 
@@ -212,8 +217,13 @@ typed = st.chat_input(
     f"Question limit reached ({MAX_QUESTIONS} per visit). Thanks for trying it!"
     if limit_reached else "Ask a research question...",
     disabled=limit_reached,
+    max_chars=MAX_QUESTION_LENGTH,
 )
 question = typed or question
+# BUG FIX: a question of only spaces used to run the agent and use quota.
+# Also cut anything over the length limit (the box limits typing, this
+# also covers other ways of sending text).
+question = (question or "").strip()[:MAX_QUESTION_LENGTH]
 
 # --- Run the agent for a new question ---------------------------------------
 if question and not limit_reached:
