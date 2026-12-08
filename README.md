@@ -50,10 +50,20 @@ flowchart TD
 │   └── graph.py            # nodes + (conditional) edges
 ├── data/docs/              # local documents searched by document_search
 ├── requirements.txt
-└── .env.example            # template for your API key
+├── .env.example            # template for your API key
+├── .devcontainer/          # GitHub Codespaces setup (run in the browser)
+└── .vscode/launch.json     # press F5 in VS Code to start the chat
 ```
 
-## Setup
+## Quick start in the browser (no install)
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/jjkoo123/Ai-Intern-pre-task)
+
+1. Click the button above (or **Code → Codespaces → Create codespace on main**).
+2. When asked, paste your **Google Gemini API key** ([get one free](https://aistudio.google.com/apikey)). It is saved as an encrypted Codespaces secret, not in the code.
+3. Wait for the setup to finish (it installs everything automatically), then run `python main.py` in the terminal, or press **F5**.
+
+## Setup on your own computer
 
 Requires **Python 3.11+** (tested on 3.13) and a free **Google Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey).
 
@@ -83,6 +93,8 @@ python main.py --thread demo     # use a separate, named conversation
 ```
 
 While chatting: type a question, `new` for a fresh conversation, or `quit` to exit (memory is kept).
+
+**In VS Code:** open the project folder and press **F5** (or **Run → Start Debugging**) and pick *Chat with Research Assistant*. The chat starts in VS Code's terminal.
 
 You can also run a single question without the chat loop: `python -m agent.graph`
 

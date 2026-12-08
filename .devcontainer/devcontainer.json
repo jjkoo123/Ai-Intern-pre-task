@@ -1,0 +1,30 @@
+{
+    // GitHub Codespaces setup: a ready-to-use VS Code in the browser.
+    // On GitHub: Code -> Codespaces -> Create codespace on main.
+    "name": "Research Assistant Agent",
+    "image": "mcr.microsoft.com/devcontainers/python:1-3.13",
+
+    // Install the project's packages once, when the codespace is created.
+    "postCreateCommand": "pip install --user -r requirements.txt",
+
+    // Ask for the Gemini API key when the codespace is created. It is stored
+    // as an encrypted Codespaces secret, never in the repository.
+    "secrets": {
+        "GOOGLE_API_KEY": {
+            "description": "Your Google Gemini API key",
+            "documentationUrl": "https://aistudio.google.com/apikey"
+        }
+    },
+
+    "customizations": {
+        "codespaces": {
+            "openFiles": ["README.md"]
+        },
+        "vscode": {
+            "extensions": ["ms-python.python", "ms-python.debugpy"],
+            "settings": {
+                "python.defaultInterpreterPath": "/usr/local/bin/python"
+            }
+        }
+    }
+}

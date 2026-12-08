@@ -1,0 +1,26 @@
+{
+    // Press F5 (or Run > Start Debugging) in VS Code to start the chat
+    // in VS Code's own terminal. Works on your computer and in Codespaces.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Chat with Research Assistant",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        },
+        {
+            "name": "Chat (separate 'demo' conversation)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "args": ["--thread", "demo"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
+        }
+    ]
+}

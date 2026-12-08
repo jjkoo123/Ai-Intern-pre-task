@@ -15,5 +15,6 @@ __pycache__/
 # macOS system files
 .DS_Store
 
-# Personal editor settings
-.vscode/
+# Personal editor settings (but share the "Run" button config)
+.vscode/*
+!.vscode/launch.json
