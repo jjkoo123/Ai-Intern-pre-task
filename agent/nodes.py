@@ -210,25 +210,55 @@ RESPONDER_PROMPT = """You are a helpful research assistant. Answer the user's
 LATEST message.
 - If sources are listed below, base facts ONLY on them and cite them inline
   like [1] or [2]. Do not invent sources.
-- If there are no sources, answer from the conversation so far.
+- If there are no sources, answer from the conversation so far and do NOT use
+  [n] numbers (numbers from earlier answers no longer apply).
 - If information is missing or sources disagree, say so honestly.
 - Be clear and well structured. Stay under about 250 words.
 - Do NOT write your own "Sources" list at the end; it is added automatically."""
 
 
+# A citation group like "[2]", "[3, 5]" or "[1-3]": only digits, commas,
+# spaces or dashes inside square brackets.
+CITATION = re.compile(r"\[([\d,\s\-–]+)\]")
+
+
+def _group_numbers(group: str) -> list[int]:
+    """The numbers in one citation group: "1-3, 5" -> [1, 2, 3, 5]."""
+    numbers: list[int] = []
+    for part in group.split(","):                # "1-3, 5" -> ["1-3", " 5"]
+        ends = [int(n) for n in re.findall(r"\d+", part)]
+        if len(ends) == 2 and ends[0] <= ends[1]:   # a range like 1-3
+            numbers.extend(range(ends[0], ends[1] + 1))
+        else:                                       # a single number
+            numbers.extend(ends)
+    return numbers
+
+
 def cited_numbers(answer: str) -> set[int]:
     """Find citation numbers in the answer: [2], [3, 5] and ranges like [1-3].
     BUG FIX: ranges used to be missed, so those sources were not listed."""
-    numbers: set[int] = set()
-    # Find every "[...]" that contains only digits, commas, spaces or dashes.
-    for group in re.findall(r"\[([\d,\s\-–]+)\]", answer):
-        for part in group.split(","):            # "1-3, 5" -> ["1-3", " 5"]
-            ends = [int(n) for n in re.findall(r"\d+", part)]
-            if len(ends) == 2 and ends[0] <= ends[1]:   # a range like 1-3
-                numbers.update(range(ends[0], ends[1] + 1))
-            else:                                       # a single number
-                numbers.update(ends)
-    return numbers
+    return {n for group in CITATION.findall(answer) for n in _group_numbers(group)}
+
+
+def drop_invalid_citations(answer: str, source_count: int) -> str:
+    """Remove citation numbers that don't point to one of THIS turn's sources.
+
+    BUG FIX: when a search found nothing, the model sometimes reused a number
+    like [2] from an earlier answer, which pointed to no source at all.
+    """
+    def fix(match: re.Match) -> str:
+        space, group = match.group(1), match.group(2)
+        numbers = _group_numbers(group)
+        valid = [n for n in numbers if 1 <= n <= source_count]
+        if valid == numbers:
+            return match.group(0)            # all fine: keep it exactly as written
+        if not valid:
+            return ""                        # nothing valid: remove it (and its space)
+        return space + "[" + ", ".join(str(n) for n in valid) + "]"  # keep valid ones
+
+    # "[ \t]?" also removes the space before a citation we delete:
+    # "CEO of Nvidia [2]." -> "CEO of Nvidia."
+    return re.sub(r"([ \t]?)" + CITATION.pattern, fix, answer)
 
 
 def responder(state: ResearchState) -> dict:
@@ -253,6 +283,7 @@ def responder(state: ResearchState) -> dict:
     # BUG FIX: the model sometimes copies the "Sources:" section from its earlier
     # answers. Cut off any list it wrote, so ours below is the only one.
     answer = re.split(r"\n\s*\**Sources:?\**\s*\n", answer)[0].rstrip()
+    answer = drop_invalid_citations(answer, len(sources))
 
     # Always add the source list ourselves, so citations never go missing.
     # Only list sources the answer actually cites (e.g. [2], [3, 5] or [1-3]);
