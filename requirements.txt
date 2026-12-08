@@ -1,0 +1,15 @@
+# Core: builds the agent as a graph of nodes and edges
+langgraph==1.2.25
+# Shared building blocks (messages, tools, chat models)
+langchain==1.5.2
+langchain-core==1.9.2
+# Connects to Google Gemini models
+langchain-google-genai==4.5.4
+# Validates the planner's structured output
+pydantic==2.14.4
+# Saves conversation memory to a local SQLite file
+langgraph-checkpoint-sqlite==3.1.3
+# Loads API keys from the .env file
+python-dotenv==1.2.4
+# Free web search (no API key needed)
+ddgs==9.16.1

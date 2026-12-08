@@ -1,0 +1,118 @@
+# Research Assistant Agent (LangGraph)
+
+A command-line research assistant built with **LangGraph** and **Google Gemini**.
+Give it a research topic and it plans sub-questions, chooses which tool to use (web search or a local document library), researches each sub-question, and writes an answer with **numbered citations**. Conversations are **saved to SQLite**, so it remembers earlier turns, even after a restart.
+
+> Design decisions, trade-offs and lessons learned are in [WRITEUP.md](WRITEUP.md).
+
+## Features
+
+| Requirement | How it is met |
+|---|---|
+| Takes a research topic as input | Chat loop in `main.py` |
+| Uses at least 2 tools | `web_search` (DuckDuckGo) and `document_search` (local docs in `data/docs/`) |
+| Tool / function calling | Gemini picks tools via `bind_tools`; a registry (`run_tool`) runs them by name |
+| Maintains conversation state across turns | `messages` field with the `add_messages` reducer |
+| State persistence between interactions | `SqliteSaver` checkpointer + `thread_id` (survives restarts) |
+| Provides sources | Answers cite `[1]`, `[2]`; the source list is added by code, so it is never invented |
+| 3+ distinct nodes | `planner`, `researcher`, `responder` |
+| Conditional edges | "Research needed?" after the planner, "More sub-questions?" loop after the researcher |
+| Graceful error handling | Tool failure → fallback tool; model failure → fallback plan / clear message; no crashes |
+
+## Architecture
+
+```mermaid
+flowchart TD
+    user([User message]) --> planner
+    planner -->|plan is empty:<br/>answer from memory| responder
+    planner -->|has sub-questions| researcher
+    researcher -->|more sub-questions left| researcher
+    researcher -->|all done| responder
+    researcher -.->|tool call| tools[(web_search<br/>document_search)]
+    tools -.->|sources| researcher
+    responder --> answer([Answer + sources])
+    memory[(SQLite checkpointer<br/>memory.sqlite)] -.-|saves state after every node| planner
+```
+
+- **planner**: reads the conversation, decides whether research is needed, rewrites follow-ups ("risks of *it*?") into a standalone topic, and splits it into up to 3 sub-questions (Gemini structured output).
+- **researcher**: handles one sub-question per visit. Gemini chooses the tool(s) and query; the code runs them, falls back to the other tool on failure, and collects sources.
+- **responder**: writes the answer using only the collected sources, citing them as `[n]`, then appends the source list.
+
+## Project structure
+
+```
+.
+├── main.py                 # chat loop, SQLite memory, live progress output
+├── agent/
+│   ├── state.py            # ResearchState: what the agent remembers
+│   ├── tools.py            # web_search, document_search, tool registry
+│   ├── nodes.py            # planner, researcher, responder
+│   └── graph.py            # nodes + (conditional) edges
+├── data/docs/              # local documents searched by document_search
+├── requirements.txt
+└── .env.example            # template for your API key
+```
+
+## Setup
+
+Requires **Python 3.11+** (tested on 3.13) and a free **Google Gemini API key** from [Google AI Studio](https://aistudio.google.com/apikey).
+
+```bash
+# 1. Clone and enter the project
+git clone https://github.com/jjkoo123/Ai-Intern-pre-task.git
+cd Ai-Intern-pre-task
+
+# 2. Create and activate a virtual environment
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Add your API key
+cp .env.example .env             # then open .env and fill in GOOGLE_API_KEY
+```
+
+The default model is `gemini-3.5-flash-lite`. To use a different model or provider, set `LLM_MODEL` in `.env` (e.g. `google_genai:gemini-3.5-flash`); other providers need their LangChain package installed.
+
+## Usage
+
+```bash
+python main.py                   # continue the "default" conversation
+python main.py --thread demo     # use a separate, named conversation
+```
+
+While chatting: type a question, `new` for a fresh conversation, or `quit` to exit (memory is kept).
+
+You can also run a single question without the chat loop: `python -m agent.graph`
+
+### Example session
+
+```
+You: What are the risks of using AI agents in warehouses?
+  [planner] topic: Risks of using AI agents in warehouses
+            1. What are the safety and operational risks of AI agents in warehouse automation?
+            2. What security and reliability challenges do warehouses face when deploying AI?
+  [researcher] sub-question 1/2:
+      tool call: document_search('safety operational risks AI agents warehouse automation ...') -> 2 result(s)
+  [researcher] sub-question 2/2:
+      tool call: document_search('AI agents in warehouses security reliability challenges risks') -> 1 result(s)
+
+Agent:
+The risks of using AI agents in operations include:
+* Presenting wrong answers confidently [2]
+* Acting on outdated data [2]
+* Having unclear responsibility [2]
+To mitigate these risks, good practices include showing sources, keeping a human
+approval step for important actions, and logging what the agent did [2].
+
+Sources:
+[2] AI Agents in Manufacturing Systems - data/docs/ai_agents_in_manufacturing.md
+```
+
+A follow-up such as *"Summarise what we discussed"* is answered from memory without new searches, including after quitting and restarting the program.
+
+## Notes
+
+- `.env` (your key) and `memory.sqlite` (saved conversations) are git-ignored.
+- On the Gemini free tier, each question uses about 4–5 model calls; daily request limits apply per model.
