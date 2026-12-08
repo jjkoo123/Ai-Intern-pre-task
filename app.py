@@ -1,7 +1,8 @@
 """Web chat page for the research agent, built with Streamlit.
 
 Run on your computer:   streamlit run app.py
-Online: deployed on Streamlit Community Cloud. The Gemini key is stored in the
+Online (live demo): https://ai-intern-pre-task-dbdjwbg2kgkjbespvdygmm.streamlit.app/
+Deployed on Streamlit Community Cloud. The Gemini key is stored in the
 app's Secrets settings on the server, so visitors can use the agent without
 their own key and never see it.
 

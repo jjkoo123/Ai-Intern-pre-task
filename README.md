@@ -1,6 +1,9 @@
 # Research Assistant Agent (LangGraph)
 
-A command-line research assistant built with **LangGraph** and **Google Gemini**.
+[![Open the live demo](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://ai-intern-pre-task-dbdjwbg2kgkjbespvdygmm.streamlit.app/)
+&nbsp; **No install and no API key needed: click the button to chat with the agent in your browser.**
+
+A research assistant (web page + command line) built with **LangGraph** and **Google Gemini**.
 Give it a research topic and it plans sub-questions, chooses which tool to use (web search or a local document library), researches each sub-question, and writes an answer with **numbered citations**. Conversations are **saved to SQLite**, so it remembers earlier turns, even after a restart.
 
 > Design decisions, trade-offs and lessons learned are in [WRITEUP.md](WRITEUP.md).
