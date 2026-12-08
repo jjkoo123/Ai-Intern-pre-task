@@ -21,6 +21,19 @@
             "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
             "justMyCode": true
+        },
+        {
+            // A Streamlit page cannot be started with "python app.py";
+            // this runs "streamlit run app.py" for you, then open
+            // http://localhost:8501 in the browser.
+            "name": "Web page (Streamlit)",
+            "type": "debugpy",
+            "request": "launch",
+            "module": "streamlit",
+            "args": ["run", "app.py"],
+            "cwd": "${workspaceFolder}",
+            "console": "integratedTerminal",
+            "justMyCode": true
         }
     ]
 }

@@ -101,7 +101,7 @@ python main.py --thread demo     # use a separate, named conversation
 
 While chatting: type a question, `new` for a fresh conversation, or `quit` to exit (memory is kept).
 
-**Web interface:** `streamlit run app.py`, then open http://localhost:8501. It reads the key from `.env` (locally) or from the app's Secrets (on Streamlit Community Cloud: `GOOGLE_API_KEY = "..."`).
+**Web interface:** `streamlit run app.py` (or press **F5** in VS Code and pick *Web page (Streamlit)*), then open http://localhost:8501. It reads the key from `.env` (locally) or from the app's Secrets (on Streamlit Community Cloud: `GOOGLE_API_KEY = "..."`).
 
 **In VS Code:** open the project folder and press **F5** (or **Run → Start Debugging**) and pick *Chat with Research Assistant*. The chat starts in VS Code's terminal.
 
