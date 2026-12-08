@@ -13,10 +13,7 @@ import hashlib
 import os
 import sqlite3
 import uuid
-from datetime import datetime, timedelta
 from pathlib import Path
-from threading import Lock
-from zoneinfo import ZoneInfo
 
 import streamlit as st
 
@@ -43,13 +40,6 @@ from agent.nodes import get_llm, short_error  # noqa: E402
 # Each visitor can ask this many questions per visit (all conversations
 # together). Protects the free Gemini quota if many people use the page.
 MAX_QUESTIONS = 15
-# All visitors together can ask this many questions per day. Each question
-# uses about 5 Gemini calls, so this keeps the free daily quota from running
-# out (check your real limit in Google AI Studio and adjust if needed).
-DAILY_QUESTIONS = 100
-# Gemini's daily quota resets at midnight US Pacific time.
-QUOTA_TIMEZONE = ZoneInfo("America/Los_Angeles")
-LOCAL_TIMEZONE = ZoneInfo("Asia/Kuala_Lumpur")
 MEMORY_FILE = Path(__file__).resolve().parent / "web_memory.sqlite"
 REPO_URL = "https://github.com/jjkoo123/Ai-Intern-pre-task"
 EXAMPLES = [
@@ -74,32 +64,6 @@ def load_graph(code_version: str):
     # SqliteSaver uses its own lock, so sharing the connection is safe.
     connection = sqlite3.connect(MEMORY_FILE, check_same_thread=False)
     return build_graph(SqliteSaver(connection))
-
-
-@st.cache_resource  # ONE counter shared by all visitors (refreshing can't reset it)
-def daily_usage() -> dict:
-    # The lock stops two visitors from updating the count at the same moment.
-    # Note: it starts from 0 again if the server restarts.
-    return {"day": None, "count": 0, "lock": Lock()}
-
-
-def questions_used_today(add_one: bool = False) -> int:
-    """How many questions all visitors asked today (optionally count one more)."""
-    usage = daily_usage()
-    today = datetime.now(QUOTA_TIMEZONE).date()
-    with usage["lock"]:
-        if usage["day"] != today:  # a new day -> start counting from 0
-            usage["day"], usage["count"] = today, 0
-        if add_one:
-            usage["count"] += 1
-        return usage["count"]
-
-
-def reset_time() -> str:
-    """When the daily count resets, in Malaysia time, e.g. '4 PM'."""
-    tomorrow = datetime.now(QUOTA_TIMEZONE).date() + timedelta(days=1)
-    midnight = datetime.combine(tomorrow, datetime.min.time(), QUOTA_TIMEZONE)
-    return midnight.astimezone(LOCAL_TIMEZONE).strftime("%-I %p")
 
 
 def md(text: str) -> str:
@@ -187,10 +151,6 @@ with st.sidebar:
                 width="stretch",
             )
     st.caption(f"Questions used in this visit: {st.session_state.questions}/{MAX_QUESTIONS}")
-    left_today = max(DAILY_QUESTIONS - questions_used_today(), 0)
-    st.progress(left_today / DAILY_QUESTIONS,
-                text=f"Questions left today (all visitors): {left_today}/{DAILY_QUESTIONS}")
-    st.caption(f"Resets daily at {reset_time()} Malaysia time.")
     st.markdown(f"[Source code on GitHub]({REPO_URL})")
 
 st.title("Research Assistant Agent")
@@ -232,22 +192,17 @@ if not history:
         if st.button(example, width="stretch"):
             question = example
 
-daily_limit_reached = questions_used_today() >= DAILY_QUESTIONS
-visit_limit_reached = st.session_state.questions >= MAX_QUESTIONS
-limit_reached = daily_limit_reached or visit_limit_reached
-if daily_limit_reached:
-    placeholder = f"Today's demo limit is used up. Please try again after {reset_time()} (Malaysia time)."
-elif visit_limit_reached:
-    placeholder = f"Question limit reached ({MAX_QUESTIONS} per visit). Thanks for trying it!"
-else:
-    placeholder = "Ask a research question..."
-typed = st.chat_input(placeholder, disabled=limit_reached)
+limit_reached = st.session_state.questions >= MAX_QUESTIONS
+typed = st.chat_input(
+    f"Question limit reached ({MAX_QUESTIONS} per visit). Thanks for trying it!"
+    if limit_reached else "Ask a research question...",
+    disabled=limit_reached,
+)
 question = typed or question
 
 # --- Run the agent for a new question ---------------------------------------
 if question and not limit_reached:
     st.session_state.questions += 1
-    questions_used_today(add_one=True)
     if current["title"] is None:
         current["title"] = question  # name the conversation after its first question
     with st.chat_message("user"):
