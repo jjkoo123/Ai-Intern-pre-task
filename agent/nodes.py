@@ -188,7 +188,14 @@ def researcher(state: ResearchState) -> dict:
                 errors.append(str(backup_exc))  # both tools failed
                 found = []
         for source in found:
-            if source not in sources:  # skip duplicates
+            # Skip duplicates. A web page counts once even if two searches
+            # returned different snippets of it (so the list never shows the
+            # same link twice); a document paragraph counts once per paragraph.
+            if source["tool"] == "web_search":
+                is_new = source["location"] not in {s["location"] for s in sources}
+            else:
+                is_new = source not in sources
+            if is_new:
                 sources.append(source)
 
     # 3) Save the results and move on to the next sub-question (step + 1).
