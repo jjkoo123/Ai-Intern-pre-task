@@ -43,6 +43,7 @@ MAX_QUESTIONS = 15
 MEMORY_FILE = Path(__file__).resolve().parent / "web_memory.sqlite"
 REPO_URL = "https://github.com/jjkoo123/Ai-Intern-pre-task"
 EXAMPLES = [
+    "Give me today's factory report.",
     "How can AI agents help factories using ERP and MES systems, and what are the risks?",
     "What's new in Python 3.14?",
     "What is a checkpointer in LangGraph?",
@@ -126,11 +127,14 @@ with st.sidebar:
     st.markdown(
         "A **LangGraph** agent:\n"
         "1. **Planner** splits your question into sub-questions\n"
-        "2. **Researcher** picks a tool for each one: "
-        "*web search* or *local documents*\n"
+        "2. **Researcher** picks a tool for each one: *web search*, "
+        "*local documents* or the *factory database*\n"
         "3. **Responder** writes an answer with numbered sources\n\n"
         "It remembers the conversation, so you can ask follow-ups like "
-        "*\"what are the risks of **it**?\"*"
+        "*\"what are the risks of **it**?\"*\n\n"
+        "The factory database is **sample data** of a made-up factory "
+        "(stock, orders, machines), standing in for a company's own "
+        "ERP/WMS/MES systems."
     )
     st.button(
         "🆕 New conversation", on_click=new_conversation, width="stretch",

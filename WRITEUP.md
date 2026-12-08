@@ -10,7 +10,7 @@ flowchart LR
     planner -->|sub-questions| researcher
     researcher -->|next one| researcher
     researcher -->|all done| responder
-    researcher <-.->|tool calls| tools[(web_search<br/>document_search)]
+    researcher <-.->|tool calls| tools[(web_search<br/>document_search<br/>factory_data)]
     responder --> answer([Answer +<br/>sources])
 ```
 
@@ -27,6 +27,7 @@ A LangGraph `StateGraph` with three nodes and two conditional edges:
 - **Two kinds of state update.** `messages` uses the `add_messages` reducer, so the conversation accumulates; `sources`, `errors` and `tool_calls` are reset each turn, so an answer only cites evidence found for *that* question.
 - **A research loop, one sub-question per visit.** Keeps each tool call focused and progress visible, at the cost of more model calls (about 4–5 per question) and higher latency.
 - **The model chooses tools; the code stays in control.** Execution goes through `run_tool()`, which validates the name, handles failures and logs every call.
+- **A read-only factory database.** A public chatbot can't see a company's own data, so `factory_data` reads sample stock, orders and machine tables (standing in for WMS, ERP and MES). Gemini only picks one of five fixed lookups and never writes SQL, so it can't change data.
 - **Citations are added by code.** The model cites `[n]`; the code appends the real source list, so references cannot be invented.
 - **Simple choices where they suffice.** Keyword search for local documents (fast and transparent, but no synonyms) and a SQLite checkpointer (no server, survives restarts).
 - **`gemini-3.5-flash-lite`.** About 8 s per call versus 40–65 s for `gemini-3.5-flash` under high demand, with sufficient quality. Changeable via `LLM_MODEL`.
@@ -35,7 +36,7 @@ A LangGraph `StateGraph` with three nodes and two conditional edges:
 
 | Failure | Behaviour |
 |---|---|
-| Web search fails | Tries several search engines; if all fail, falls back to `document_search` |
+| A search fails or finds nothing | Web search tries several engines (5 s each); then the other search tool is tried |
 | Unknown tool name from the model | `run_tool` raises `ToolError`; the fallback tool is used |
 | Planner call fails | Researches the original question directly |
 | Answer call fails (e.g. quota) | Short readable message plus any sources found |

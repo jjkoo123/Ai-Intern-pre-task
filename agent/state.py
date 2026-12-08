@@ -24,7 +24,7 @@ class Source(TypedDict):
     title: str     # e.g. the web page title or document title
     location: str  # a URL for web results, a file path for local documents
     snippet: str   # the short piece of text that was found
-    tool: str      # which tool found it: "web_search" or "document_search"
+    tool: str      # which tool found it: "web_search", "document_search" or "factory_data"
 
 
 class InputState(TypedDict):

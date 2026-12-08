@@ -6,9 +6,11 @@ The @tool decorator turns it into something the model understands:
 - the DOCSTRING becomes the description the model reads to decide when to use it,
 - the TYPE HINTS (query: str) become the arguments the model must fill in.
 
-Two tools:
+Three tools:
 1. web_search      - live results from the internet (DuckDuckGo, no API key)
 2. document_search - searches our own local documents in data/docs/
+3. factory_data    - looks up a (sample) factory's own stock, orders and
+                     machines: company data a public chatbot cannot see
 
 Error handling rule used in this file:
 - Something BROKE (no internet, timeout, missing folder) -> raise ToolError.
@@ -17,8 +19,10 @@ Error handling rule used in this file:
 """
 
 import re                  # regular expressions, used to split text into words
+import sqlite3             # a small database built into Python
 import time                # to limit how long web search may take
 from pathlib import Path   # easy, cross-platform file paths
+from typing import Literal # "only these exact values are allowed"
 
 from ddgs import DDGS                     # free DuckDuckGo web search
 from langchain_core.tools import tool     # the @tool decorator
@@ -29,6 +33,7 @@ from agent.state import Source            # our format for one piece of evidence
 # this file is agent/tools.py -> .parent = agent/ -> .parent = project folder.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DOCS_DIR = PROJECT_ROOT / "data" / "docs"
+FACTORY_DATA_FILE = PROJECT_ROOT / "data" / "sample_factory.sql"
 
 MAX_RESULTS = 3  # keep results short so the AI model's prompt stays small
 LONG_QUERY_WORDS = 4  # queries with 4+ keywords need 2 matching words (see below)
@@ -159,6 +164,92 @@ def document_search(query: str) -> list[Source]:
 
 
 # ---------------------------------------------------------------------------
+# Tool 3: factory data (the company's OWN systems: ERP, WMS, MES)
+# ---------------------------------------------------------------------------
+# The model can only choose one of these lookups. It never writes SQL itself:
+# every query below is fixed and read-only, so the AI can't change or delete
+# data, and a badly written query can't break anything.
+FactoryLookup = Literal["low_stock", "all_stock", "open_orders", "machines", "daily_report"]
+
+# lookup -> (title, SQL query, how to turn one row into one line of text)
+FACTORY_QUERIES = {
+    "low_stock": (
+        "Items at or below reorder level (WMS)",
+        "SELECT name, sku, quantity, reorder_level, unit, location FROM stock "
+        "WHERE quantity <= reorder_level ORDER BY 1.0 * quantity / reorder_level",
+        lambda r: f"{r['name']} ({r['sku']}): {r['quantity']} {r['unit']} left, "
+                  f"reorder level {r['reorder_level']}, shelf {r['location']}",
+    ),
+    "all_stock": (
+        "All stock in the warehouse (WMS)",
+        "SELECT name, sku, quantity, reorder_level, unit, location FROM stock ORDER BY sku",
+        lambda r: f"{r['name']} ({r['sku']}): {r['quantity']} {r['unit']}, "
+                  f"reorder level {r['reorder_level']}, shelf {r['location']}",
+    ),
+    "open_orders": (
+        "Customer orders not shipped yet (ERP)",
+        # days_left < 0 means the order is already late.
+        "SELECT order_id, customer, product, quantity, due_date, status, "
+        "CAST(julianday(due_date) - julianday(date('now', '+8 hours')) AS INTEGER) AS days_left "
+        "FROM orders WHERE status != 'shipped' ORDER BY due_date",
+        lambda r: f"{r['order_id']} for {r['customer']}: {r['quantity']} x {r['product']}, "
+                  f"due {r['due_date']} "
+                  + (f"(LATE by {-r['days_left']} day(s))" if r["days_left"] < 0
+                     else f"(in {r['days_left']} day(s))")
+                  + f", status: {r['status']}",
+    ),
+    "machines": (
+        "Machine status and downtime today (MES)",
+        "SELECT machine_id, name, status, downtime_minutes_today, last_issue "
+        "FROM machines ORDER BY downtime_minutes_today DESC",
+        lambda r: f"{r['machine_id']} {r['name']}: {r['status']}, "
+                  f"{r['downtime_minutes_today']} min downtime today, "
+                  f"last issue: {r['last_issue']}",
+    ),
+}
+# The daily report = the three lookups a manager checks every morning.
+DAILY_REPORT = ["low_stock", "open_orders", "machines"]
+
+
+@tool
+def factory_data(query: FactoryLookup) -> list[Source]:
+    """Look up OUR factory's own data (stock, customer orders, machines).
+    Use it for questions about our warehouse, our orders or our production,
+    e.g. "what is low on stock?", "which orders are late?", "which machine
+    had the most downtime?" or "give me today's factory report".
+    query must be one of: low_stock, all_stock, open_orders, machines,
+    daily_report (= low stock + open orders + machines together)."""
+    if not FACTORY_DATA_FILE.exists():
+        raise ToolError(f"factory_data failed: {FACTORY_DATA_FILE.name} not found")
+
+    lookups = DAILY_REPORT if query == "daily_report" else [query]
+    # A fresh in-memory database for every call, built from the sample file.
+    # Nothing is ever saved, so the data can't be changed by mistake.
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row  # rows act like dicts: row["name"]
+    try:
+        connection.executescript(FACTORY_DATA_FILE.read_text(encoding="utf-8"))
+        # '+8 hours' = Malaysia time (servers usually run on UTC time).
+        today = connection.execute("SELECT date('now', '+8 hours')").fetchone()[0]
+        sources: list[Source] = []
+        for lookup in lookups:
+            title, sql, describe = FACTORY_QUERIES[lookup]
+            rows = connection.execute(sql).fetchall()
+            # "Nothing found" is still a useful answer here (e.g. no late
+            # orders), so we always return a source that says so.
+            lines = [describe(row) for row in rows] or ["None."]
+            sources.append(Source(
+                title=f"Factory database (sample data): {title}, as of {today}",
+                location=f"data/{FACTORY_DATA_FILE.name} ({lookup})",
+                snippet="\n".join(lines),
+                tool="factory_data",
+            ))
+        return sources
+    finally:
+        connection.close()  # always close, even if something failed
+
+
+# ---------------------------------------------------------------------------
 # Tool registry: our simple "function calling mechanism".
 # The AI model replies with a tool NAME + arguments; we look the name up here
 # and run the matching function.
@@ -166,6 +257,7 @@ def document_search(query: str) -> list[Source]:
 TOOLS = {
     "web_search": web_search,
     "document_search": document_search,
+    "factory_data": factory_data,
 }
 
 
@@ -190,6 +282,7 @@ if __name__ == "__main__":
     for tool_name, question in [
         ("document_search", "How do AI agents help with ERP and WMS?"),
         ("web_search", "LangGraph checkpointer"),
+        ("factory_data", "daily_report"),
         ("calculator", "1 + 1"),  # does not exist on purpose -> shows error handling
     ]:
         print(f"\n=== {tool_name}: {question}")

@@ -21,7 +21,7 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemM
 from pydantic import BaseModel, Field              # defines the planner's reply format
 
 from agent.state import ResearchState, Source
-from agent.tools import ToolError, document_search, run_tool, web_search
+from agent.tools import ToolError, document_search, factory_data, run_tool, web_search
 
 # Read LLM_MODEL and GOOGLE_API_KEY from the project's .env file (an explicit
 # path, so it works no matter which folder the program is started from).
@@ -138,12 +138,19 @@ def planner(state: ResearchState) -> dict:
 # Node 2: researcher
 # ---------------------------------------------------------------------------
 RESEARCHER_PROMPT = """You are a researcher. Call the best tool(s) to answer
-the sub-question. document_search only has 3 short notes (LangGraph basics,
-the general idea of AI agents in factory systems, and evaluating sources).
-Use web_search for specific products, companies, prices, comparisons, news or
-anything recent. You may call both tools. Keep each search query short
-(3-6 words) and about ONE thing; to compare products, search each one
-separately."""
+the sub-question.
+- factory_data: anything about OUR factory's own stock, customer orders,
+  machines, or a daily report.
+- document_search: only 3 short notes (LangGraph basics, the general idea of
+  AI agents in factory systems, and evaluating sources).
+- web_search: specific products, companies, prices, comparisons, news or
+  anything recent. Keep each search query short (3-6 words) and about ONE
+  thing; to compare products, search each one separately.
+You may call more than one tool."""
+
+
+# Which tool to try when a search fails or finds nothing.
+BACKUP_TOOL = {"web_search": "document_search", "document_search": "web_search"}
 
 
 def researcher(state: ResearchState) -> dict:
@@ -159,7 +166,7 @@ def researcher(state: ResearchState) -> dict:
     calls: list[tuple[str, str]] = []  # list of (tool name, search query)
     try:
         # bind_tools: tell the model which tools exist (name, description, args).
-        llm_with_tools = get_llm().bind_tools([web_search, document_search])
+        llm_with_tools = get_llm().bind_tools([web_search, document_search, factory_data])
         response = llm_with_tools.invoke([
             SystemMessage(RESEARCHER_PROMPT),
             HumanMessage(f"Topic: {state['topic']}\nSub-question: {sub_question}"),
@@ -176,8 +183,9 @@ def researcher(state: ResearchState) -> dict:
     if not calls:  # the model chose no tool -> use web search by default
         calls = [("web_search", sub_question)]
 
-    # 2) Run each chosen tool. ERROR HANDLING: if one fails OR finds nothing,
-    #    try the other tool once.
+    # 2) Run each chosen tool. ERROR HANDLING: if a search fails OR finds
+    #    nothing, try the other search tool once. factory_data has no backup:
+    #    the web can't know our factory's own stock or orders.
     for tool_name, query in calls:
         try:
             found = run_tool(tool_name, query)
@@ -185,8 +193,8 @@ def researcher(state: ResearchState) -> dict:
         except ToolError as exc:
             errors.append(str(exc))  # remember what went wrong
             found = []
-        if not found:
-            backup = "document_search" if tool_name == "web_search" else "web_search"
+        backup = BACKUP_TOOL.get(tool_name)
+        if not found and backup:
             try:
                 found = run_tool(backup, query)
                 tool_log.append(f"{backup}('{query}') -> {len(found)} result(s) [fallback]")
@@ -219,6 +227,10 @@ LATEST message.
 - If there are no sources, answer from the conversation so far and do NOT use
   [n] numbers (numbers from earlier answers no longer apply).
 - If information is missing or sources disagree, say so honestly.
+- For questions about our factory's data (e.g. a daily report), act like an
+  assistant to the manager: put the most urgent problems first, point out
+  how problems are linked (e.g. low stock causing a late order), and suggest
+  next actions. Don't just repeat every row.
 - Be clear and well structured. Stay under about 250 words.
 - Do NOT write your own "Sources" list at the end; it is added automatically."""
 
@@ -298,8 +310,11 @@ def responder(state: ResearchState) -> dict:
     shown = [(i, s) for i, s in enumerate(sources, start=1) if i in cited] or \
             list(enumerate(sources, start=1))
     if sources:
+        # A short preview of each source on ONE line (database results have
+        # one row per line, so line breaks are replaced with " | ").
+        preview = lambda s: " | ".join(s["snippet"].splitlines())[:80]
         answer += "\n\nSources:\n" + "\n".join(
-            f"[{i}] {s['title']} - {s['location']}\n    \"{s['snippet'][:80]}...\""
+            f"[{i}] {s['title']} - {s['location']}\n    \"{preview(s)}...\""
             for i, s in shown
         )
     # Return the answer as a new AI message. The add_messages reducer APPENDS

@@ -4,7 +4,7 @@
 &nbsp; **No install and no API key needed: click the button to chat with the agent in your browser.**
 
 A research assistant (web page + command line) built with **LangGraph** and **Google Gemini**.
-Give it a research topic and it plans sub-questions, chooses which tool to use (web search or a local document library), researches each sub-question, and writes an answer with **numbered citations**. Conversations are **saved to SQLite**, so it remembers earlier turns, even after a restart.
+Give it a research topic and it plans sub-questions, chooses which tool to use (web search, a local document library, or a sample factory database), researches each sub-question, and writes an answer with **numbered citations**. Conversations are **saved to SQLite**, so it remembers earlier turns, even after a restart.
 
 > Design decisions, trade-offs and lessons learned are in [WRITEUP.md](WRITEUP.md).
 
@@ -19,7 +19,7 @@ The web page (`app.py`) runs the same agent with a chat window, shows each resea
 | Requirement | How it is met |
 |---|---|
 | Takes a research topic as input | Chat loop in `main.py` |
-| Uses at least 2 tools | `web_search` (DuckDuckGo) and `document_search` (local docs in `data/docs/`) |
+| Uses at least 2 tools | `web_search` (DuckDuckGo), `document_search` (local docs in `data/docs/`) and `factory_data` (sample factory database) |
 | Tool / function calling | Gemini picks tools via `bind_tools`; a registry (`run_tool`) runs them by name |
 | Maintains conversation state across turns | `messages` field with the `add_messages` reducer |
 | State persistence between interactions | `SqliteSaver` checkpointer + `thread_id` (survives restarts) |
@@ -37,7 +37,7 @@ flowchart TD
     planner -->|has sub-questions| researcher
     researcher -->|more sub-questions left| researcher
     researcher -->|all done| responder
-    researcher -.->|tool call| tools[(web_search<br/>document_search)]
+    researcher -.->|tool call| tools[(web_search<br/>document_search<br/>factory_data)]
     tools -.->|sources| researcher
     responder --> answer([Answer + sources])
     memory[(SQLite checkpointer<br/>memory.sqlite)] -.-|saves state after every node| planner
@@ -47,6 +47,18 @@ flowchart TD
 - **researcher**: handles one sub-question per visit. Gemini chooses the tool(s) and query; the code runs them, falls back to the other tool on failure or when it finds nothing, and collects sources.
 - **responder**: writes the answer using only the collected sources, citing them as `[n]`, then appends the source list.
 
+### Factory data: why not just ask Gemini?
+
+A public chatbot can search the web, but it can't see a company's own data. `factory_data` shows the real value of a custom agent: it reads a **sample factory database** (`data/sample_factory.sql`, made-up data) with three tables that stand in for a company's own systems:
+
+| Table | Stands in for | Example question |
+|---|---|---|
+| `stock` | WMS (warehouse) | "What is low on stock?" |
+| `orders` | ERP (customer orders) | "Which orders are late, and why?" |
+| `machines` | MES (production floor) | "Which machine had the most downtime?" |
+
+Ask **"Give me today's factory report"** and the agent checks all three, puts the urgent problems first, links causes (e.g. a shortage causing a late order) and suggests next actions. The tool is **read-only by design**: Gemini only chooses one of five fixed lookups and never writes SQL, and the data is loaded into a temporary in-memory database on every call, so nothing can be changed.
+
 ## Project structure
 
 ```
@@ -55,10 +67,11 @@ flowchart TD
 ├── app.py                  # web chat page (Streamlit), same agent
 ├── agent/
 │   ├── state.py            # ResearchState: what the agent remembers
-│   ├── tools.py            # web_search, document_search, tool registry
+│   ├── tools.py            # web_search, document_search, factory_data, tool registry
 │   ├── nodes.py            # planner, researcher, responder
 │   └── graph.py            # nodes + (conditional) edges
 ├── data/docs/              # local documents searched by document_search
+├── data/sample_factory.sql # sample factory data (stock, orders, machines) for factory_data
 ├── requirements.txt
 ├── .env.example            # template for your API key
 ├── .devcontainer/          # GitHub Codespaces setup (run in the browser)
