@@ -9,6 +9,7 @@ The agent itself (agent/) is exactly the same as in the terminal version
 (main.py); this file only adds a web interface around it.
 """
 
+import hashlib
 import os
 import sqlite3
 import uuid
@@ -48,8 +49,17 @@ EXAMPLES = [
 ]
 
 
+def agent_code_version() -> str:
+    """A fingerprint of the agent code. It changes whenever agent/*.py changes."""
+    files = sorted((Path(__file__).resolve().parent / "agent").glob("*.py"))
+    return hashlib.md5(b"".join(f.read_bytes() for f in files)).hexdigest()
+
+
+# BUG FIX: the cached graph kept the OLD node functions after a new push.
+# Passing the code fingerprint as an argument makes Streamlit build a fresh
+# graph whenever the agent code changes.
 @st.cache_resource  # build ONE graph + database connection, shared by all visitors
-def load_graph():
+def load_graph(code_version: str):
     # check_same_thread=False: Streamlit serves visitors from different threads.
     # SqliteSaver uses its own lock, so sharing the connection is safe.
     connection = sqlite3.connect(MEMORY_FILE, check_same_thread=False)
@@ -159,7 +169,7 @@ except Exception as exc:
     )
     st.stop()
 
-graph = load_graph()
+graph = load_graph(agent_code_version())
 config: RunnableConfig = {"configurable": {"thread_id": st.session_state.thread_id}}
 
 # --- Show the conversation so far (loaded from the checkpointer) -----------
