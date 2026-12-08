@@ -27,8 +27,6 @@ from agent.nodes import get_llm, short_error
 # BUG FIX: always keep memory next to this file. A plain "memory.sqlite" was
 # created in whatever folder you ran from, so memory seemed to "disappear".
 MEMORY_FILE = str(Path(__file__).resolve().parent / "memory.sqlite")
-# The same agent as a web page, online, no API key needed (see app.py).
-LIVE_DEMO_URL = "https://ai-intern-pre-task-dbdjwbg2kgkjbespvdygmm.streamlit.app/"
 
 
 def ask(graph, question: str, config: RunnableConfig) -> None:
@@ -81,7 +79,6 @@ def main() -> None:
     except Exception as exc:
         print(f"Could not start the AI model: {exc}")
         print("Check that .env exists and GOOGLE_API_KEY is filled in (see .env.example).")
-        print(f"No key? Try the live web demo instead: {LIVE_DEMO_URL}")
         return
 
     # The checkpointer saves the state after every node into the SQLite file.
@@ -90,8 +87,7 @@ def main() -> None:
         graph = build_graph(checkpointer)
 
         print("Research Assistant. Type a research topic or question.")
-        print("Commands: 'new' = fresh conversation, 'quit' = exit.")
-        print(f"Web version: {LIVE_DEMO_URL}\n")
+        print("Commands: 'new' = fresh conversation, 'quit' = exit.\n")
 
         while True:  # keep chatting until the user quits
             # thread_id tells the checkpointer WHICH conversation to load/save.
