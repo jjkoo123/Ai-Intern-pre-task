@@ -7,7 +7,7 @@ Give it a research topic and it plans sub-questions, chooses which tool to use (
 
 ## Live demo (no install, no API key)
 
-**Try it in your browser:** _link coming soon (Streamlit Community Cloud)_
+**Try it in your browser: [https://ai-intern-pre-task-dbdjwbg2kgkjbespvdygmm.streamlit.app/](https://ai-intern-pre-task-dbdjwbg2kgkjbespvdygmm.streamlit.app/)**
 
 The web page (`app.py`) runs the same agent with a chat window, shows each research step live, and keeps memory for your session. The API key is stored as a server secret, so visitors never see it or need their own. To keep the free quota fair, each session is limited to 15 questions. (If the page says it is waking up, wait about 30 seconds: free apps sleep when idle.)
 

@@ -17,6 +17,7 @@ Error handling rule used in this file:
 """
 
 import re                  # regular expressions, used to split text into words
+import time                # to limit how long web search may take
 from pathlib import Path   # easy, cross-platform file paths
 
 from ddgs import DDGS                     # free DuckDuckGo web search
@@ -32,6 +33,10 @@ DOCS_DIR = PROJECT_ROOT / "data" / "docs"
 MAX_RESULTS = 3  # keep results short so the AI model's prompt stays small
 LONG_QUERY_WORDS = 4  # queries with 4+ keywords need 2 matching words (see below)
 
+# Search engines to try, in order (all free, no API key, via the ddgs library).
+SEARCH_BACKENDS = ("auto", "yahoo", "bing", "google", "brave")
+SEARCH_TIME_LIMIT = 20  # seconds; stop trying more engines after this
+
 
 class ToolError(Exception):
     """A tool failed. The agent catches this instead of crashing."""
@@ -44,29 +49,45 @@ class ToolError(Exception):
 def web_search(query: str) -> list[Source]:
     """Search the internet for up-to-date information. Use for recent events,
     general knowledge, or anything not covered by the local documents."""
-    try:
-        # Ask DuckDuckGo. Each result is a dict like {"title", "href", "body"}.
-        results = DDGS().text(query, max_results=MAX_RESULTS)
-    except Exception as exc:  # network down, rate limit, timeout, ...
-        if "No results found" in str(exc):
-            return []  # BUG FIX: "nothing found" is normal, not a failure
-        # A real failure: turn it into OUR error type so the agent can handle it.
-        raise ToolError(f"web_search failed for '{query}': {exc}") from exc
+    sources: list[Source] = []
+    failures: list[str] = []
+    start = time.monotonic()
 
-    # Convert each raw result into our own Source format (see state.py).
-    # .get(key, default) avoids a crash if a key is missing.
-    return [
-        Source(
-            title=r.get("title", "Untitled"),
-            location=r.get("href", ""),
-            snippet=r.get("body", ""),
-            tool="web_search",
-        )
-        for r in results
-        # BUG FIX: some results come back as broken relative links ("/go/v1/...").
-        # Only keep real web addresses so every citation can be opened.
-        if r.get("href", "").startswith("http")
-    ]
+    # BUG FIX: free search engines are flaky. For the same query one engine
+    # may find nothing, block cloud servers, or return only broken
+    # "/go/v1/..." links. So we try several engines in turn and stop as soon
+    # as we have enough real links (or run out of time).
+    for backend in SEARCH_BACKENDS:
+        if time.monotonic() - start > SEARCH_TIME_LIMIT:
+            break  # don't keep the user waiting too long
+        try:
+            # Each result is a dict like {"title", "href", "body"}.
+            # Ask for extra results because some links get filtered out below.
+            results = DDGS().text(query, max_results=MAX_RESULTS * 2, backend=backend)
+        except Exception as exc:  # nothing found, network down, rate limit, ...
+            if "No results found" not in str(exc):
+                failures.append(f"{backend}: {exc}")  # a real failure
+            continue  # try the next engine
+
+        for r in results:
+            link = r.get("href", "")  # .get avoids a crash if a key is missing
+            # Only keep real web addresses (so every citation can be opened),
+            # and skip links we already have from an earlier engine.
+            if link.startswith("http") and link not in {s["location"] for s in sources}:
+                sources.append(Source(
+                    title=r.get("title", "Untitled"),
+                    location=link,
+                    snippet=r.get("body", ""),
+                    tool="web_search",
+                ))
+        if len(sources) >= MAX_RESULTS:
+            break  # enough results, no need to ask more engines
+
+    if not sources and failures:
+        # Every engine really failed (not just "nothing found"): turn it into
+        # OUR error type so the researcher node can fall back to the documents.
+        raise ToolError(f"web_search failed for '{query}': {failures[0]}")
+    return sources[:MAX_RESULTS]  # may be [] -> "nothing found" is normal
 
 
 # ---------------------------------------------------------------------------
