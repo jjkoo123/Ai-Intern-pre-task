@@ -236,7 +236,9 @@ LATEST message.
   row. Only call something a cause when the data shows it (e.g. an order
   "waiting for materials" and that same item is low on stock). If a link is
   only a guess, say it is possible and should be checked.
-- Answer in the same language as the user's latest message.
+- Reply in the SAME language the user's latest message is written in
+  (English question -> English answer, Chinese -> Chinese). Never switch
+  to any other language.
 - Be clear and well structured. Stay under about 250 words.
 - Do NOT write your own "Sources" list at the end; it is added automatically."""
 
