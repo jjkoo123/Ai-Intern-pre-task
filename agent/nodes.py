@@ -141,7 +141,9 @@ RESEARCHER_PROMPT = """You are a researcher. Call the best tool(s) to answer
 the sub-question. document_search only has 3 short notes (LangGraph basics,
 the general idea of AI agents in factory systems, and evaluating sources).
 Use web_search for specific products, companies, prices, comparisons, news or
-anything recent. You may call both tools."""
+anything recent. You may call both tools. Keep each search query short
+(3-6 words) and about ONE thing; to compare products, search each one
+separately."""
 
 
 def researcher(state: ResearchState) -> dict:

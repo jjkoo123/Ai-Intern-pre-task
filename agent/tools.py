@@ -34,7 +34,10 @@ MAX_RESULTS = 3  # keep results short so the AI model's prompt stays small
 LONG_QUERY_WORDS = 4  # queries with 4+ keywords need 2 matching words (see below)
 
 # Search engines to try, in order (all free, no API key, via the ddgs library).
-SEARCH_BACKENDS = ("auto", "yahoo", "bing", "google", "brave")
+# Single engines come first because each is quick; "auto" asks many engines
+# at once and can be slow, so it is only the last resort.
+SEARCH_BACKENDS = ("google", "bing", "brave", "yahoo", "auto")
+ENGINE_TIMEOUT = 5  # seconds; give up on one slow engine and try the next
 SEARCH_TIME_LIMIT = 20  # seconds; stop trying more engines after this
 
 
@@ -64,7 +67,8 @@ def web_search(query: str) -> list[Source]:
         try:
             # Each result is a dict like {"title", "href", "body"}.
             # Ask for extra results because some links get filtered out below.
-            results = DDGS().text(query, max_results=MAX_RESULTS * 2, backend=backend)
+            results = DDGS(timeout=ENGINE_TIMEOUT).text(
+                query, max_results=MAX_RESULTS * 2, backend=backend)
         except Exception as exc:  # nothing found, network down, rate limit, ...
             if "No results found" not in str(exc):
                 failures.append(f"{backend}: {exc}")  # a real failure
@@ -73,8 +77,10 @@ def web_search(query: str) -> list[Source]:
         for r in results:
             link = r.get("href", "")  # .get avoids a crash if a key is missing
             # Only keep real web addresses (so every citation can be opened),
-            # and skip links we already have from an earlier engine.
-            if link.startswith("http") and link not in {s["location"] for s in sources}:
+            # skip ads, and skip links we already have from an earlier engine.
+            is_ad = "/aclick" in link  # search-engine ad links, not real pages
+            if (link.startswith("http") and not is_ad
+                    and link not in {s["location"] for s in sources}):
                 sources.append(Source(
                     title=r.get("title", "Untitled"),
                     location=link,
