@@ -36,8 +36,8 @@ from langgraph.checkpoint.sqlite import SqliteSaver  # noqa: E402
 from agent.graph import build_graph  # noqa: E402
 from agent.nodes import get_llm, short_error  # noqa: E402
 
-# Each visitor can ask this many questions per conversation. Protects the
-# free Gemini quota if many people use the public page.
+# Each visitor can ask this many questions per visit (all conversations
+# together). Protects the free Gemini quota if many people use the page.
 MAX_QUESTIONS = 15
 MEMORY_FILE = Path(__file__).resolve().parent / "web_memory.sqlite"
 REPO_URL = "https://github.com/jjkoo123/Ai-Intern-pre-task"
@@ -81,17 +81,33 @@ def show_trace(lines: list[str]) -> None:
         st.markdown("\n".join(f"- {md(line)}" for line in lines))
 
 
-# --- One conversation per browser session ----------------------------------
-if "thread_id" not in st.session_state:
-    st.session_state.thread_id = f"web-{uuid.uuid4().hex[:8]}"
-    st.session_state.questions = 0   # questions asked in this conversation
-    st.session_state.traces = {}     # message index -> research steps
+# --- Conversations of this visitor ------------------------------------------
+# Each conversation is its own LangGraph thread_id: the checkpointer keeps a
+# separate memory per thread, so switching back to an old conversation
+# continues it with everything it remembered.
+# session_state lives as long as the browser tab, so refreshing the page
+# starts fresh (and visitors never see each other's conversations).
+if "conversations" not in st.session_state:
+    st.session_state.conversations = {}  # thread_id -> {"title", "traces"}
+    st.session_state.questions = 0       # questions asked in this visit
 
 
 def new_conversation() -> None:
-    st.session_state.thread_id = f"web-{uuid.uuid4().hex[:8]}"
-    st.session_state.questions = 0
-    st.session_state.traces = {}
+    """Start a new, empty conversation (a new thread_id) and switch to it."""
+    thread_id = f"web-{uuid.uuid4().hex[:8]}"
+    # title: the first question (set when it is asked)
+    # traces: message index -> research steps shown under that answer
+    st.session_state.conversations[thread_id] = {"title": None, "traces": {}}
+    st.session_state.thread_id = thread_id
+
+
+def switch_to(thread_id: str) -> None:
+    st.session_state.thread_id = thread_id
+
+
+if "thread_id" not in st.session_state:
+    new_conversation()
+current = st.session_state.conversations[st.session_state.thread_id]
 
 
 # --- Sidebar: what this is and how it works --------------------------------
@@ -106,8 +122,25 @@ with st.sidebar:
         "It remembers the conversation, so you can ask follow-ups like "
         "*\"what are the risks of **it**?\"*"
     )
-    st.button("🆕 New conversation", on_click=new_conversation, width="stretch")
-    st.caption(f"Questions in this conversation: {st.session_state.questions}/{MAX_QUESTIONS}")
+    st.button(
+        "🆕 New conversation", on_click=new_conversation, width="stretch",
+        disabled=current["title"] is None,  # already on an empty one
+    )
+
+    # List this visitor's conversations, newest first. Click one to go back.
+    started = [(tid, c) for tid, c in st.session_state.conversations.items() if c["title"]]
+    if started:
+        st.markdown("**Your conversations**")
+        for thread_id, conversation in reversed(started):
+            title = conversation["title"]
+            st.button(
+                title if len(title) <= 40 else title[:40] + "...",
+                key=f"conversation-{thread_id}",
+                on_click=switch_to, args=(thread_id,),
+                type="primary" if thread_id == st.session_state.thread_id else "secondary",
+                width="stretch",
+            )
+    st.caption(f"Questions used in this visit: {st.session_state.questions}/{MAX_QUESTIONS}")
     st.markdown(f"[Source code on GitHub]({REPO_URL})")
 
 st.title("Research Assistant Agent")
@@ -138,8 +171,8 @@ for index, message in enumerate(history):
     else:
         with st.chat_message("assistant"):
             show_answer(message.text)
-            if index in st.session_state.traces:
-                show_trace(st.session_state.traces[index])
+            if index in current["traces"]:
+                show_trace(current["traces"][index])
 
 # --- Example questions for a quick start -----------------------------------
 question = None
@@ -151,7 +184,7 @@ if not history:
 
 limit_reached = st.session_state.questions >= MAX_QUESTIONS
 typed = st.chat_input(
-    "Question limit reached. Start a new conversation in the sidebar."
+    f"Question limit reached ({MAX_QUESTIONS} per visit). Thanks for trying it!"
     if limit_reached else "Ask a research question...",
     disabled=limit_reached,
 )
@@ -160,6 +193,8 @@ question = typed or question
 # --- Run the agent for a new question ---------------------------------------
 if question and not limit_reached:
     st.session_state.questions += 1
+    if current["title"] is None:
+        current["title"] = question  # name the conversation after its first question
     with st.chat_message("user"):
         st.markdown(md(question))
 
@@ -211,7 +246,7 @@ if question and not limit_reached:
             show_answer(answer)
             # Remember the steps so they still show after the page refreshes.
             answer_index = len(graph.get_state(config).values["messages"]) - 1
-            st.session_state.traces[answer_index] = trace
+            current["traces"][answer_index] = trace
             # Redraw the page from memory: hides the example buttons and shows
             # the research steps under the answer.
             st.rerun()
