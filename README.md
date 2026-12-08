@@ -5,6 +5,12 @@ Give it a research topic and it plans sub-questions, chooses which tool to use (
 
 > Design decisions, trade-offs and lessons learned are in [WRITEUP.md](WRITEUP.md).
 
+## Live demo (no install, no API key)
+
+**Try it in your browser:** _link coming soon (Streamlit Community Cloud)_
+
+The web page (`app.py`) runs the same agent with a chat window, shows each research step live, and keeps memory for your session. The API key is stored as a server secret, so visitors never see it or need their own. To keep the free quota fair, each session is limited to 15 questions. (If the page says it is waking up, wait about 30 seconds: free apps sleep when idle.)
+
 ## Features
 
 | Requirement | How it is met |
@@ -43,6 +49,7 @@ flowchart TD
 ```
 .
 ├── main.py                 # chat loop, SQLite memory, live progress output
+├── app.py                  # web chat page (Streamlit), same agent
 ├── agent/
 │   ├── state.py            # ResearchState: what the agent remembers
 │   ├── tools.py            # web_search, document_search, tool registry
@@ -93,6 +100,8 @@ python main.py --thread demo     # use a separate, named conversation
 ```
 
 While chatting: type a question, `new` for a fresh conversation, or `quit` to exit (memory is kept).
+
+**Web interface:** `streamlit run app.py`, then open http://localhost:8501. It reads the key from `.env` (locally) or from the app's Secrets (on Streamlit Community Cloud: `GOOGLE_API_KEY = "..."`).
 
 **In VS Code:** open the project folder and press **F5** (or **Run → Start Debugging**) and pick *Chat with Research Assistant*. The chat starts in VS Code's terminal.
 

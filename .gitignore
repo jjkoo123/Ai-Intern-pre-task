@@ -1,8 +1,9 @@
 # Virtual environment (each person creates their own; never upload it)
 .venv/
 
-# Secret keys live here; NEVER upload this file to GitHub
+# Secret keys live here; NEVER upload these files to GitHub
 .env
+.streamlit/secrets.toml
 
 # Saved conversation memory (created when the agent runs)
 *.sqlite
