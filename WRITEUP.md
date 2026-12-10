@@ -36,7 +36,7 @@ A LangGraph `StateGraph` with three nodes and two conditional edges:
 
 | Failure | Behaviour |
 |---|---|
-| A search fails or finds nothing | Web search tries several engines (5 s each); then the other search tool is tried |
+| A search fails or finds nothing | Web search tries Tavily, then free engines as a backup; then the other search tool is tried |
 | Unknown tool name from the model | `run_tool` raises `ToolError`; the fallback tool is used |
 | Planner call fails | Researches the original question directly |
 | Answer call fails (e.g. quota) | Short readable message plus any sources found |
@@ -56,7 +56,7 @@ Handled problems are logged in `errors`, shown live, and passed to the responder
 1. **Letting users use the chatbot without an API key.** Asking every visitor for their own Gemini key would stop most people from trying it. **Solution:** deployed on Streamlit Cloud with my key stored as a secret (never in the code), limited to 15 questions per visit.
 2. **The chatbot was very slow.** My first two-turn test took over five minutes; one Gemini call took ~40 s. **Solution:** timed each part, switched to the faster flash-lite model (~8 s per call), added a timeout and capped the plan at 3 sub-questions.
 3. **Some research errors caused false information.** When web search found nothing, a fallback cited unrelated notes, and a report claimed a stopped machine caused late orders. **Solution:** empty results are no longer errors, longer document searches need two shared keywords, citations are checked by code, and a cause must be shown by the data.
-4. **Hard or heavy questions caused errors.** "Compare SAP, Odoo and Dynamics 365" got "I cannot compare" because one search found nothing; online, web search timed out. **Solution:** the other search tool is tried when one finds nothing; web search tries five engines, 5 s each.
+4. **Hard or heavy questions caused errors.** "Compare SAP, Odoo and Dynamics 365" got "I cannot compare" because one search found nothing; online, the free search engines returned nothing. **Solution:** the other search tool is tried when one finds nothing; web search now uses Tavily, which works from cloud servers, with free engines as backup.
 5. **Asking many questions used up the Gemini daily limit fast.** Each question uses 3–5 Gemini calls. **Solution:** 15 questions per visit, blank questions ignored, and usage checked in Google AI Studio.
 6. **No professional knowledge of building an AI chatbot.** **Solution:** learned by building in small steps, used an AI assistant to explain concepts, and tested every change myself (88 offline checks, 12 trap questions with real Gemini).
 
