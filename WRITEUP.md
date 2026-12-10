@@ -53,20 +53,11 @@ Handled problems are logged in `errors`, shown live, and passed to the responder
 
 ## 5. Challenges I faced and how I solved them
 
-### Challenge 1: a slow model and wrong citations
+1. **Letting users use the chatbot without an API key.** Asking every visitor for their own Gemini key would stop most people from trying it. **Solution:** deployed on Streamlit Cloud with my key stored as a secret (never in the code), limited to 15 questions per visit.
+2. **The chatbot was very slow.** My first two-turn test took over five minutes; one Gemini call took ~40 s. **Solution:** timed each part, switched to the faster flash-lite model (~8 s per call), added a timeout and capped the plan at 3 sub-questions.
+3. **Some research errors caused false information.** When web search found nothing, a fallback cited unrelated notes, and a report claimed a stopped machine caused late orders. **Solution:** empty results are no longer errors, longer document searches need two shared keywords, citations are checked by code, and a cause must be shown by the data.
+4. **Hard or heavy questions caused errors.** "Compare SAP, Odoo and Dynamics 365" got "I cannot compare" because one search found nothing; online, web search timed out. **Solution:** the other search tool is tried when one finds nothing; web search tries five engines, 5 s each.
+5. **Asking many questions used up the Gemini daily limit fast.** Each question uses 3–5 Gemini calls. **Solution:** 15 questions per visit, blank questions ignored, and usage checked in Google AI Studio.
+6. **No professional knowledge of building an AI chatbot.** **Solution:** learned by building in small steps, used an AI assistant to explain concepts, and tested every change myself (88 offline checks, 12 trap questions with real Gemini).
 
-**Problem:** my first two-turn test took over five minutes, and an answer about Python 3.14 cited my local *LangGraph* notes.
-
-**Investigation:** timing each part showed one Gemini call took ~40 s, even for "Say OK" via a direct REST call, while flash-lite took ~8 s. The tool-call log showed that "no results" from web search was treated as a failure, triggering the document fallback, which accepted any paragraph sharing one keyword ("python").
-
-**Fixes:** switched to flash-lite with a timeout and limited retries; treated "no results" as empty, not an error; required two shared keywords for longer queries. The same test then took about 40 s with correct sources.
-
-### Challenge 2: it worked on my laptop, but web search found nothing online
-
-**Problem:** on the deployed demo, "What's new in Python 3.14?" got "I don't have information on this".
-
-**Investigation:** the "How I researched this" panel showed `web_search(...) -> 0 result(s)`. Testing each `ddgs` engine separately showed many returned nothing (varying by query) and others only `/go/v1/...` redirect links, which my code filters out.
-
-**Fix:** `web_search` now tries several engines in turn, keeps only real, unique `http` links, and stops at three results or 20 seconds. Test queries returned real links in 1.6–4.7 s, and the live demo cited docs.python.org.
-
-**Lessons:** measure each component before guessing, test failure paths and the deployed environment, and keep the agent's steps visible: the tool-call log turned a vague "bad answer" into a precise cause within seconds.
+**Lesson:** measure before guessing, and keep the agent's steps visible: the "How I researched this" panel turned vague bad answers into precise causes.
