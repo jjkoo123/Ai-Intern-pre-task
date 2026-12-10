@@ -40,8 +40,10 @@ LONG_QUERY_WORDS = 4  # queries with 4+ keywords need 2 matching words (see belo
 
 # Search engines to try, in order (all free, no API key, via the ddgs library).
 # Single engines come first because each is quick; "auto" asks many engines
-# at once and can be slow, so it is only the last resort.
-SEARCH_BACKENDS = ("google", "bing", "brave", "yahoo", "auto")
+# at once and can be slow, so it is only the last resort. Yahoo is second
+# because it returns real links; Bing and Brave often return only
+# "/go/v1/..." redirect links, which we have to throw away.
+SEARCH_BACKENDS = ("google", "yahoo", "bing", "brave", "auto")
 ENGINE_TIMEOUT = 5  # seconds; give up on one slow engine and try the next
 SEARCH_TIME_LIMIT = 20  # seconds; stop trying more engines after this
 
@@ -65,8 +67,10 @@ def web_search(query: str) -> list[Source]:
     # BUG FIX: free search engines are flaky. For the same query one engine
     # may find nothing, block cloud servers, or return only broken
     # "/go/v1/..." links. So we try several engines in turn and stop as soon
-    # as we have enough real links (or run out of time).
-    for backend in SEARCH_BACKENDS:
+    # as we have enough real links (or run out of time). If every engine
+    # finds nothing at the same moment (it happens), we go through the list
+    # a second time while there is time left.
+    for backend in SEARCH_BACKENDS * 2:
         if time.monotonic() - start > SEARCH_TIME_LIMIT:
             break  # don't keep the user waiting too long
         try:
@@ -85,7 +89,8 @@ def web_search(query: str) -> list[Source]:
             # skip ads, and skip links we already have from an earlier engine.
             is_ad = "/aclick" in link  # search-engine ad links, not real pages
             if (link.startswith("http") and not is_ad
-                    and link not in {s["location"] for s in sources}):
+                    and link not in {s["location"] for s in sources}
+                    and _is_relevant(query, r.get("title", "") + " " + r.get("body", ""))):
                 sources.append(Source(
                     title=r.get("title", "Untitled"),
                     location=link,
@@ -124,6 +129,25 @@ def _keywords(text: str) -> set[str]:
     words = re.findall(r"[a-z0-9]+", text.lower())
     return {w for w in words
             if (len(w) >= 3 or w in SHORT_KEYWORDS) and w not in STOPWORDS}
+
+
+def _is_relevant(query: str, result_text: str) -> bool:
+    """Does a web result (title + snippet) really match the search query?"""
+    # BUG FIX: on the cloud server, search engines sometimes returned pages
+    # that share only ONE word with the query, e.g. the Wikipedia "Flying"
+    # page for "commercial flying car models available". We accepted them,
+    # stopped searching, and the answer said "no information". Now a query
+    # with 3+ keywords needs 2 shared words, so junk is skipped and the next
+    # engine is tried.
+    def simple(words: set[str]) -> set[str]:
+        # "cars" -> "car", "features" -> "feature", so plurals still match.
+        return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words}
+
+    query_words = simple(_keywords(query))
+    if not query_words:
+        return True  # e.g. a non-English query: nothing to compare, keep it
+    needed = 2 if len(query_words) >= 3 else 1
+    return len(query_words & simple(_keywords(result_text))) >= needed
 
 
 @tool
