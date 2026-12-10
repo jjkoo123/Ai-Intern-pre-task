@@ -54,8 +54,14 @@ def short_error(exc: Exception) -> str:
     # 503 / UNAVAILABLE = Google's servers are too busy right now.
     if "UNAVAILABLE" in text or "503" in text or "high demand" in text:
         return "Gemini is overloaded right now (503). Try again in a minute."
-    # Anything else: keep only the first line, max 150 characters.
-    return text.splitlines()[0][:150] if text else type(exc).__name__
+    # BUG FIX: 504 / DEADLINE_EXCEEDED (Gemini took longer than our 60 s
+    # limit) used to show the raw error JSON to the user.
+    if "DEADLINE_EXCEEDED" in text or "504" in text or "timed out" in text.lower():
+        return "Gemini took too long to answer (504). Try again in a minute."
+    # Anything else: keep only the first line, without any raw JSON details,
+    # max 150 characters.
+    first_line = text.splitlines()[0].split(" {")[0] if text else ""
+    return first_line[:150] or type(exc).__name__
 
 
 def latest_question(messages: list[AnyMessage]) -> str:
@@ -323,7 +329,9 @@ def responder(state: ResearchState) -> dict:
         answer = get_llm().invoke([SystemMessage(RESPONDER_PROMPT + context), *state["messages"]]).text
     except Exception as exc:
         # ERROR HANDLING: still reply, and still show what was found.
-        answer = f"Sorry, I couldn't write an answer this time: {short_error(exc)}"
+        answer = f"Sorry, I couldn't write an answer this time. {short_error(exc)}"
+        if sources:
+            answer += "\n\nThis is what I found while researching:"
 
     # BUG FIX: the model sometimes copies the "Sources:" section from its earlier
     # answers. Cut off any list it wrote, so ours below is the only one.
