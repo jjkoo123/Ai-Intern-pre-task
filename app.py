@@ -26,8 +26,10 @@ st.set_page_config(page_title="Research Assistant Agent", page_icon="🔎")
 # Online: the key comes from the app's Secrets settings (never from the repo).
 # Locally: there is no secrets file, so agent/nodes.py loads it from .env.
 try:
-    if "GOOGLE_API_KEY" in st.secrets:
-        os.environ["GOOGLE_API_KEY"] = st.secrets["GOOGLE_API_KEY"]
+    # TAVILY_API_KEY is optional: web search also works without it.
+    for name in ("GOOGLE_API_KEY", "TAVILY_API_KEY"):
+        if name in st.secrets:
+            os.environ[name] = st.secrets[name]
 except Exception:
     pass  # no secrets file -> fall back to .env
 

@@ -19,7 +19,7 @@ The web page (`app.py`) runs the same agent with a chat window, shows each resea
 | Requirement | How it is met |
 |---|---|
 | Takes a research topic as input | Chat loop in `main.py` |
-| Uses at least 2 tools | `web_search` (DuckDuckGo), `document_search` (local docs in `data/docs/`) and `factory_data` (sample factory database) |
+| Uses at least 2 tools | `web_search` (Tavily, with free search engines as a backup), `document_search` (local docs in `data/docs/`) and `factory_data` (sample factory database) |
 | Tool / function calling | Gemini picks tools via `bind_tools`; a registry (`run_tool`) runs them by name |
 | Maintains conversation state across turns | `messages` field with the `add_messages` reducer |
 | State persistence between interactions | `SqliteSaver` checkpointer + `thread_id` (survives restarts) |

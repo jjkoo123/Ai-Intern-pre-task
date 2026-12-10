@@ -13,5 +13,6 @@ langgraph-checkpoint-sqlite==3.1.3
 python-dotenv==1.2.4
 # Web chat page (app.py)
 streamlit==1.68.0
-# Free web search (no API key needed)
+# Web search: Tavily (sent with httpx), free engines (ddgs) as a backup
+httpx==0.29.0
 ddgs==9.16.1

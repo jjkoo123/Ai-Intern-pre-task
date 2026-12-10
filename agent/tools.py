@@ -7,7 +7,8 @@ The @tool decorator turns it into something the model understands:
 - the TYPE HINTS (query: str) become the arguments the model must fill in.
 
 Three tools:
-1. web_search      - live results from the internet (DuckDuckGo, no API key)
+1. web_search      - live results from the internet (Tavily first, then free
+                     search engines as a backup; no API key needed)
 2. document_search - searches our own local documents in data/docs/
 3. factory_data    - looks up a (sample) factory's own stock, orders and
                      machines: company data a public chatbot cannot see
@@ -18,13 +19,15 @@ Error handling rule used in this file:
 - Nothing was FOUND -> return an empty list. That is normal, not an error.
 """
 
+import os                  # read the optional TAVILY_API_KEY setting
 import re                  # regular expressions, used to split text into words
 import sqlite3             # a small database built into Python
 import time                # to limit how long web search may take
 from pathlib import Path   # easy, cross-platform file paths
 from typing import Literal # "only these exact values are allowed"
 
-from ddgs import DDGS                     # free DuckDuckGo web search
+import httpx                              # sends the web request to Tavily
+from ddgs import DDGS                     # free search engines (backup)
 from langchain_core.tools import tool     # the @tool decorator
 
 from agent.state import Source            # our format for one piece of evidence
@@ -47,9 +50,37 @@ SEARCH_BACKENDS = ("google", "yahoo", "bing", "brave", "auto")
 ENGINE_TIMEOUT = 5  # seconds; give up on one slow engine and try the next
 SEARCH_TIME_LIMIT = 20  # seconds; stop trying more engines after this
 
+# Tavily: a search service made for AI agents. Unlike the free engines above,
+# it answers requests from cloud servers (where the free engines often return
+# nothing). It works without an account ("keyless" mode, rate-limited);
+# with an optional free TAVILY_API_KEY you get your own 1,000 searches/month.
+TAVILY_URL = "https://api.tavily.com/search"
+TAVILY_TIMEOUT = 10  # seconds
+
 
 class ToolError(Exception):
     """A tool failed. The agent catches this instead of crashing."""
+
+
+def _tavily_search(query: str) -> list[Source]:
+    """Ask Tavily for web results. Raises an exception if the request fails."""
+    key = os.getenv("TAVILY_API_KEY", "").strip()
+    # With a key: use our own account. Without one: Tavily's keyless mode.
+    headers = ({"Authorization": f"Bearer {key}"} if key
+               else {"X-Tavily-Access-Mode": "keyless"})
+    response = httpx.post(
+        TAVILY_URL, headers=headers, timeout=TAVILY_TIMEOUT,
+        # "basic" depth costs 1 credit per search (the cheapest).
+        json={"query": query, "max_results": MAX_RESULTS * 2,
+              "search_depth": "basic"})
+    response.raise_for_status()  # 401 bad key, 429/432 limit reached, ...
+    return [Source(title=r.get("title") or "Untitled",
+                   location=r.get("url", ""),
+                   # Tavily's text can contain Markdown and line breaks.
+                   snippet=" ".join(r.get("content", "").replace("#", " ").split()),
+                   tool="web_search")
+            for r in response.json().get("results", [])
+            if r.get("url", "").startswith("http")]
 
 
 # ---------------------------------------------------------------------------
@@ -62,6 +93,18 @@ def web_search(query: str) -> list[Source]:
     covered by the 3 local notes."""
     sources: list[Source] = []
     failures: list[str] = []
+
+    # BUG FIX: on the live (cloud) site every free engine returned 0 results,
+    # so web questions always got "no information". Tavily is tried first
+    # because it works from cloud servers; the free engines stay as a backup.
+    try:
+        sources = [s for s in _tavily_search(query)
+                   if _is_relevant(query, s["title"] + " " + s["snippet"])]
+    except Exception as exc:  # no internet, limit reached, Tavily down, ...
+        failures.append(f"tavily: {exc}")
+    if sources:
+        return sources[:MAX_RESULTS]
+
     start = time.monotonic()
 
     # BUG FIX: free search engines are flaky. For the same query one engine
